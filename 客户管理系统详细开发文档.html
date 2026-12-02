@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>客户管理系统（CRM）· 详细开发文档 v5.1</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+  :root{ --bg:#f7f8fa; --card:#ffffff; --text:#1f2329; --muted:#646a73; --border:#e5e6eb; --accent:#2f54eb; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text);
+        font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+        line-height:1.7; }
+  .topbar{ position:sticky; top:0; z-index:10; background:var(--card); border-bottom:1px solid var(--border);
+           padding:12px 24px; font-weight:600; display:flex; align-items:center; gap:10px; }
+  .topbar .dot{ width:10px; height:10px; border-radius:50%; background:var(--accent); }
+  .wrap{ max-width:980px; margin:0 auto; padding:28px 24px 80px; }
+  .card{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:32px 40px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  #content h1{ font-size:28px; margin-top:0; border-bottom:2px solid var(--accent); padding-bottom:12px; }
+  #content h2{ font-size:22px; margin-top:40px; padding-left:12px; border-left:4px solid var(--accent); }
+  #content h3{ font-size:18px; margin-top:28px; color:#2f54eb; }
+  #content h4{ font-size:16px; margin-top:20px; }
+  #content p{ margin:12px 0; }
+  #content ul,#content ol{ padding-left:22px; }
+  #content li{ margin:6px 0; }
+  #content code{ background:#f2f3f5; padding:2px 6px; border-radius:4px; font-size:13px;
+                 font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace; color:#d4380d; }
+  #content pre{ background:#0f172a; color:#e2e8f0; padding:16px 18px; border-radius:10px; overflow:auto; }
+  #content pre code{ background:transparent; color:inherit; padding:0; }
+  #content table{ border-collapse:collapse; width:100%; margin:16px 0; font-size:14px; }
+  #content th,#content td{ border:1px solid var(--border); padding:9px 12px; text-align:left; }
+  #content th{ background:#f2f3f5; font-weight:600; }
+  #content tr:nth-child(even) td{ background:#fafbfc; }
+  #content blockquote{ margin:16px 0; padding:10px 16px; border-left:4px solid var(--accent);
+                       background:#f0f5ff; color:var(--muted); border-radius:0 8px 8px 0; }
+  .mermaid{ background:#fff; border:1px solid var(--border); border-radius:10px; padding:16px; margin:18px 0; text-align:center; }
+  hr{ border:none; border-top:1px solid var(--border); margin:32px 0; }
+  .foot{ text-align:center; color:var(--muted); font-size:13px; margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="topbar"><span class="dot"></span>天瑞 CRM 客户管理系统 · 详细开发文档 v5.1</div>
+<div class="wrap"><div class="card"><div id="content"></div>
+<div class="foot">本文档与 server/（FastAPI）和 web/（Vue3）的真实代码一一对应，可直接作为开发与交接依据。</div>
+</div></div>
+
+<script id="md" type="text/markdown">
+# 客户管理系统（CRM）· 详细开发文档
+
+> 文档版本：v5.1（基于当前真实代码整理）
+> 系统名称：天瑞 CRM 客户管理系统
+> 所属主体：西安天瑞汽车内饰件有限公司
+> 技术栈：**Python 3.13 + FastAPI + SQLAlchemy + MySQL 8**（后端）/ **Vue 3 + Element Plus**（前端）
+> 适用对象：前端 / 后端 / 测试 / 实施运维
+
+---
+
+## 目录
+
+1. 系统概述
+2. 技术架构
+3. 项目结构
+4. 数据库设计（11 张表，含 DDL 与 ER 图）
+5. 后端设计（FastAPI + 认证 + 数据权限 + 全量 API）
+6. 前端设计（Vue 3 路由 / 页面 / 状态 / API 封装）
+7. 权限体系（RBAC + 数据范围）
+8. 核心业务流程（时序图）
+9. 部署与运行
+10. 数据字典与枚举
+
+---
+
+## 1. 系统概述
+
+一套覆盖销售全链路的客户关系管理系统：客户建档 → 联系人 → 跟进 → 拜访 → 合同审批 → 回款核销 → 工作报告 → 工作台看板，并支持公海流转、数据权限隔离与 Excel 导入导出。
+
+**核心模块：** 工作台、客户、客户公海、联系人、跟进记录、合同、回款（计划/到账）、拜访签到、工作报告、系统管理（用户/部门）。
+
+**账号策略：** 关闭公开注册，由管理员统一创建员工账号；首次初始化的管理员密码来自环境变量或随机生成。
+
+---
+
+## 2. 技术架构
+
+前后端分离：Vue 3 单页应用通过 Vite 开发服务器代理 `/api` 到 FastAPI 后端，后端经 SQLAlchemy 访问 MySQL，JWT 完成无状态认证。
+
+```mermaid
+flowchart LR
+  subgraph FE[前端]
+    V[Vue3 SPA<br/>Element Plus + Pinia + Router]
+  end
+  subgraph GW[开发接入]
+    P[Vite Dev Server<br/>/api 代理]
+  end
+  subgraph BE[后端]
+    F[FastAPI<br/>routers / security / models]
+    J[JWT 认证 + 数据权限切面]
+  end
+  subgraph DB[(数据层)]
+    M[(MySQL 8<br/>crm_db)]
+  end
+  V --> P --> F
+  F --> J --> M
+```
+
+| 层 | 技术 | 说明 |
+| --- | --- | --- |
+| 前端 | Vue 3 / Vite 8 / Element Plus / Pinia / Vue Router / Axios / ECharts | SPA、组件化 UI、状态管理、图表 |
+| 后端 | Python 3.13 / FastAPI / Uvicorn | RESTful API，自动生成 Swagger 文档（`/docs`） |
+| ORM | SQLAlchemy 2.0 + PyMySQL | 模型即表结构，`create_all` 建表 |
+| 认证 | python-jose（JWT）+ PBKDF2 密码哈希 | 无状态登录态 |
+| Excel | openpyxl | 客户导入 / 导出 |
+| 数据库 | MySQL 8（库 `crm_db`，utf8mb4） | 业务持久化 |
+
+---
+
+## 3. 项目结构
+
+```
+客户管理系统/
+├── server/                      # FastAPI 后端
+│   ├── venv/                    # Python 虚拟环境（不纳入版本管理）
+│   ├── requirements.txt         # 依赖清单
+│   ├── .env / .env.example      # 环境配置（DB 连接、JWT 密钥）
+│   ├── init_db.py               # 建库 + 建表 + 种子数据（部门/管理员）
+│   ├── run.py                   # 启动入口（uvicorn）
+│   └── app/
+│       ├── config.py            # 读取 .env，拼装 DATABASE_URL
+│       ├── database.py          # engine / SessionLocal / Base / get_db
+│       ├── models.py            # SQLAlchemy ORM（11 张表）
+│       ├── schemas.py           # Pydantic 请求模型
+│       ├── security.py          # JWT / 密码哈希 / 当前用户 / 数据权限
+│       ├── utils.py             # 编号生成、字典序列化等
+│       ├── main.py              # FastAPI 实例、CORS、注册路由
+│       └── routers/             # 业务路由（10 个模块）
+│           ├── auth.py  users.py  customers.py  contacts.py
+│           ├── followups.py  contracts.py  payments.py
+│           ├── visits.py  reports.py  dashboard.py
+└── web/                         # Vue3 前端
+    ├── index.html
+    ├── vite.config.js           # /api 代理到 127.0.0.1:8000
+    └── src/
+        ├── main.js              # 挂载 Element Plus / Pinia / Router
+        ├── App.vue
+        ├── router/index.js      # 路由 + 登录/权限守卫
+        ├── store/user.js        # 登录态（token + 当前用户）
+        ├── api/index.js         # Axios 封装（携带 token、错误拦截）
+        ├── layout/Layout.vue    # 主布局（侧边菜单 + 顶栏 + 主区）
+        └── views/               # 页面
+            ├── Login.vue  Dashboard.vue  CustomerList.vue  CustomerPool.vue
+            ├── ContactList.vue  ContractList.vue  PaymentList.vue
+            ├── FollowupList.vue  VisitList.vue  ReportList.vue  UserList.vue
+```
+
+---
+
+## 4. 数据库设计
+
+> 库名 `crm_db`，字符集 `utf8mb4`，引擎 InnoDB。表结构由 SQLAlchemy `Base.metadata.create_all()` 依据 `models.py` 生成，以下 DDL 为等价描述。
+
+### 4.1 ER 关系图
+
+```mermaid
+erDiagram
+  SYS_DEPT ||--o{ SYS_USER : has
+  SYS_USER ||--o{ CRM_CUSTOMER : owns
+  CRM_CUSTOMER ||--o{ CRM_CONTACT : has
+  CRM_CUSTOMER ||--o{ CRM_FOLLOWUP : has
+  CRM_CUSTOMER ||--o{ CRM_VISIT : has
+  CRM_CUSTOMER ||--o{ CRM_CONTRACT : signs
+  CRM_CONTRACT ||--o{ CRM_PAYMENT_PLAN : schedules
+  CRM_PAYMENT_PLAN ||--o{ CRM_PAYMENT_RECORD : settles
+  SYS_USER ||--o{ CRM_WORK_REPORT : submits
+```
+
+### 4.2 系统管理表
+
+**sys_number_sequence 业务编号序列表**
+```sql
+CREATE TABLE sys_number_sequence (
+  prefix VARCHAR(16) PRIMARY KEY,
+  current_value BIGINT NOT NULL DEFAULT 0
+);
+```
+
+**sys_dept 部门表**
+```sql
+CREATE TABLE sys_dept (
+  id      BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name    VARCHAR(64) NOT NULL COMMENT '部门名称',
+  status  INT DEFAULT 1 COMMENT '1启用 0停用'
+);
+```
+
+**sys_user 用户表**
+```sql
+CREATE TABLE sys_user (
+  id           BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username     VARCHAR(64) NOT NULL UNIQUE COMMENT '登录账号',
+  password     VARCHAR(128) NOT NULL COMMENT 'PBKDF2 哈希 salt$hash',
+  display_name VARCHAR(64) NOT NULL COMMENT '姓名',
+  dept_id      BIGINT DEFAULT 0 COMMENT '所属部门',
+  role         VARCHAR(16) DEFAULT 'user' COMMENT 'admin/user',
+  phone        VARCHAR(32), email VARCHAR(128),
+  status       INT DEFAULT 1 COMMENT '1启用 0停用',
+  create_time  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### 4.3 业务表
+
+**crm_customer 客户表**
+```sql
+CREATE TABLE crm_customer (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  customer_no VARCHAR(32) UNIQUE COMMENT 'C0001',
+  name VARCHAR(128) NOT NULL,
+  type VARCHAR(8) DEFAULT 'B' COMMENT 'A重点 B意向 C待确认',
+  follow_status VARCHAR(16) DEFAULT '初访' COMMENT '初访/面谈/方案/成交',
+  source VARCHAR(32), industry VARCHAR(64),
+  area DECIMAL(10,2) DEFAULT 0 COMMENT '面积m²',
+  owner_id BIGINT COMMENT '负责人', dept_id BIGINT COMMENT '所属部门',
+  in_pool INT DEFAULT 0 COMMENT '是否公海',
+  latest_follow VARCHAR(255), next_follow_at DATE,
+  approval_status VARCHAR(16) DEFAULT '已通过',
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_contact 联系人表**
+```sql
+CREATE TABLE crm_contact (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  customer_id BIGINT NOT NULL, name VARCHAR(64) NOT NULL,
+  title VARCHAR(64), phone VARCHAR(32), mobile VARCHAR(32), email VARCHAR(128),
+  is_primary INT DEFAULT 0 COMMENT '主要联系人',
+  owner_id BIGINT, dept_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_followup 跟进记录表**
+```sql
+CREATE TABLE crm_followup (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  customer_id BIGINT NOT NULL,
+  type VARCHAR(16) DEFAULT '电话' COMMENT '电话/微信/面谈/拜访/邮件/其他',
+  content TEXT, follow_time DATETIME, next_at DATE,
+  owner_id BIGINT, dept_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_contract 合同表**
+```sql
+CREATE TABLE crm_contract (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  contract_no VARCHAR(32) UNIQUE COMMENT 'HT0001',
+  customer_id BIGINT NOT NULL, title VARCHAR(128) NOT NULL,
+  amount DECIMAL(14,2) DEFAULT 0, start_date DATE, end_date DATE,
+  status VARCHAR(16) DEFAULT '未开始' COMMENT '未开始/执行中/已完成/已终止',
+  approval_status VARCHAR(16) DEFAULT '草稿' COMMENT '草稿/待审批/已通过/已驳回',
+  owner_id BIGINT, dept_id BIGINT,
+  latest VARCHAR(255), rejection_reason VARCHAR(255),
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_payment_plan 回款计划表**
+```sql
+CREATE TABLE crm_payment_plan (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  plan_no VARCHAR(32) UNIQUE COMMENT 'HK0001',
+  contract_id BIGINT NOT NULL, customer_id BIGINT NOT NULL,
+  phase VARCHAR(32) COMMENT '期次', plan_date DATE,
+  plan_amount DECIMAL(14,2) DEFAULT 0, paid_amount DECIMAL(14,2) DEFAULT 0,
+  status VARCHAR(16) DEFAULT '未回款' COMMENT '未回款/部分回款/已回款/逾期',
+  overdue_days INT DEFAULT 0, note VARCHAR(255),
+  owner_id BIGINT, dept_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_payment_record 到账记录表**
+```sql
+CREATE TABLE crm_payment_record (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  record_no VARCHAR(32) UNIQUE COMMENT 'SK0001',
+  plan_id BIGINT, contract_id BIGINT, customer_id BIGINT,
+  amount DECIMAL(14,2) NOT NULL, received_at DATE,
+  method VARCHAR(32) DEFAULT '银行转账', reference VARCHAR(128), note VARCHAR(255),
+  handler_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_visit 拜访签到表**
+```sql
+CREATE TABLE crm_visit (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  customer_id BIGINT, visit_type VARCHAR(16) DEFAULT '客户',
+  sign_time DATETIME, sign_address VARCHAR(255), content TEXT,
+  owner_id BIGINT, dept_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+**crm_work_report 工作报告表**
+```sql
+CREATE TABLE crm_work_report (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  type VARCHAR(8) COMMENT '日报/周报/月报',
+  content TEXT, submit_time DATETIME,
+  status VARCHAR(16) DEFAULT '已提交',
+  owner_id BIGINT, dept_id BIGINT,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### 4.4 编号规则与一致性
+
+- 客户 `C0001`、合同 `HT0001`、回款计划 `HK0001`、到账 `SK0001`；`utils.next_no` 对序列表行加锁后递增，避免并发重复。
+- 回款计划状态由后端 `refresh_plan_status()` 统一重算：已收齐→已回款；过计划日未收齐→逾期（计逾期天数）；部分收款→部分回款；否则未回款。登记/删除到账后触发重算。
+
+---
+
+## 5. 后端设计（FastAPI）
+
+### 5.1 分层与关键组件
+
+- `config.py`：从 `.env` 读取 `DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME/JWT_SECRET` 等，拼装 `DATABASE_URL`。
+- `database.py`：`create_engine`（`pool_pre_ping`）、`SessionLocal`、`Base`、`get_db` 依赖。
+- `security.py`：
+  - 密码：标准库 `hashlib.pbkdf2_hmac`，存储格式 `salt$hash`。
+  - `create_access_token` / `get_current_user`（OAuth2 Bearer）/ `require_admin`。
+  - `apply_data_scope(query, model, user)`：管理员放行；普通用户 `owner_id=本人 OR dept_id=本部门`。
+- `main.py`：创建 app、CORS、按模块 `include_router`。
+- 入口 `run.py` → `uvicorn app.main:app --port 8000`；接口文档 `http://127.0.0.1:8000/api/docs`。
+
+### 5.2 全量 API 清单
+
+**认证 `/api/auth`**
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | /login | 登录，返回 token + user |
+| GET | /info | 当前用户信息 |
+
+**系统 `/api/system`**
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| GET | /depts | 部门列表 | 登录 |
+| GET | /users | 用户列表 | 管理员 |
+| POST | /users | 新增用户 | 管理员 |
+| PUT | /users/{uid} | 编辑用户（含部门/角色/重置密码） | 管理员 |
+| PUT | /users/{uid}/status | 启用/停用 | 管理员 |
+
+**客户 `/api/crm/customers`**
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `` | 列表（`pool/search/page/size`，含数据权限） |
+| GET | /{cid} | 详情（含联系人/合同/回款/跟进） |
+| POST | `` | 新增 |
+| PUT | /{cid} | 编辑（负责人或管理员） |
+| DELETE | /{cid} | 删除（级联清理联系人/跟进/合同/回款） |
+| GET | /dup-check | 客户查重（按名称） |
+| GET | /export | 导出 Excel |
+| POST | /import | 导入 Excel（名称/手机号查重） |
+| POST | /{cid}/to-pool | 放入公海 |
+| POST | /claim | 批量领取（同步名下联系人归属） |
+
+**联系人 `/api/crm/contacts`**：`GET/POST ``、`PUT /{cid}`、`PUT /{cid}/primary`（设为主要）、`DELETE /{cid}`。
+
+**跟进 `/api/crm/followups`**：`GET/POST ``、`PUT /{fid}`、`DELETE /{fid}`；写后自动回写客户「最新跟进/下次跟进」。
+
+**合同 `/api/crm/contracts`**
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/POST | `` | 列表 / 新增（默认草稿） |
+| PUT/DELETE | /{cid} | 编辑（待审批锁定；已通过锁定金额日期）/ 删除（草稿或已驳回） |
+| POST | /{cid}/submit | 提交审批 |
+| POST | /{cid}/approve | 通过（管理员） |
+| POST | /{cid}/reject | 驳回（管理员，填原因） |
+
+**回款 `/api/crm/payments`**
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/POST | /plans | 计划列表 / 新增（仅已通过合同，校验各期合计≤合同额） |
+| PUT/DELETE | /plans/{pid} | 编辑 / 删除（有到账记录仅管理员可删） |
+| GET | /records | 到账记录列表 |
+| POST | /records | 登记到账（累加已回款并重算状态） |
+| DELETE | /records/{rid} | 删除到账（回减已回款并重算状态） |
+
+**拜访 `/api/crm/visits`**：`GET/POST ``、`DELETE /{vid}`。
+**工作报告 `/api/crm/reports`**：`GET/POST ``、`DELETE /{rid}`（普通用户仅见本人）。
+**工作台 `/api/crm/dashboard`**：聚合返回客户数/公海数/成交数/合同数与金额/已回款/未回款/跟进与拜访次数/待审批与逾期数/待审批合同 Top5/目标额。
+
+### 5.3 数据权限实现
+
+`apply_data_scope` 在查询层注入条件，客户、联系人、跟进、合同、回款、拜访均通过关联客户套用；客户详情与写操作再做 `can_manage`（负责人或管理员）二次校验。
+
+---
+
+## 6. 前端设计（Vue 3）
+
+### 6.1 路由（`src/router/index.js`）
+
+| 路径 | 页面 | 说明 |
+| --- | --- | --- |
+| /login | Login.vue | 登录；账号由管理员统一创建 |
+| /dashboard | Dashboard.vue | 工作台 |
+| /customer | CustomerList.vue | 客户列表 |
+| /pool | CustomerPool.vue | 客户公海 |
+| /contact | ContactList.vue | 联系人 |
+| /contract | ContractList.vue | 合同 |
+| /payment | PaymentList.vue | 回款（计划/到账 Tab） |
+| /followup | FollowupList.vue | 跟进记录 |
+| /visit | VisitList.vue | 拜访签到 |
+| /report | ReportList.vue | 工作报告 |
+| /system/user | UserList.vue | 用户与权限（`meta.admin`，仅管理员） |
+
+**守卫**：未登录跳 `/login`；访问 `meta.admin` 页面且非管理员时回 `/dashboard`。
+
+### 6.2 状态与请求
+
+- `store/user.js`（Pinia）：`token` + `user`，持久化到 `localStorage`；getter `isAdmin`。
+- `api/index.js`（Axios）：`baseURL=/api`；请求拦截注入 `Authorization: Bearer <token>`；响应拦截统一 `ElMessage` 报错，401 时清空登录态并回登录页。
+
+### 6.3 布局与页面
+
+- `Layout.vue`：左侧深色菜单（分组：客户管理/协同办公/系统管理），右侧顶栏（页面标题 + 用户信息 + 退出）+ 主区 `<router-view>`。
+- 页面统一采用 Element Plus 的 `el-table` + `el-dialog` + `el-form` 实现列表与增删改；客户列表含搜索、分页、导入/导出、查重、放入公海、详情抽屉；合同页含状态机按钮（提交/通过/驳回）；回款页含计划与到账双 Tab 与登记到账。
+
+---
+
+## 7. 权限体系
+
+| 角色 | 数据范围 | 关键限制 |
+| --- | --- | --- |
+| 管理员 `admin` | 全部数据 | 用户/部门管理；合同审批；删除任意记录 |
+| 普通用户 `user` | 本人负责 + 本部门 | 不可见「用户与权限」；同部门他人数据只读；不可改已通过合同金额；待审批合同不可改 |
+
+- 关闭公开注册，账号、部门和角色由管理员统一配置。
+- 数据权限后端强制（`apply_data_scope` + `can_manage`），前端按钮隐藏仅作体验优化。
+- 部门：管理部 / 销售部 / 市场部 / 技术部 / 财务部 / 生产部。
+
+---
+
+## 8. 核心业务流程
+
+```mermaid
+sequenceDiagram
+  participant S as 销售
+  participant SYS as 后端
+  participant M as 管理员
+  S->>SYS: 新增客户(本人负责)
+  S->>SYS: 登记跟进/拜访
+  S->>SYS: 新建合同(草稿) → 提交审批
+  SYS-->>M: 待审批
+  M->>SYS: 通过/驳回
+  SYS-->>S: 通过则锁定金额日期
+  S->>SYS: 按合同建回款计划(校验总额)
+  S->>SYS: 登记到账
+  SYS-->>SYS: 累加已回款并重算状态/逾期
+```
+
+公海流转：客户放入公海（`in_pool=1`）→ 其他用户领取（`claim` 同步名下联系人归属给领取人）。
+
+---
+
+## 9. 部署与运行
+
+### 9.1 环境要求
+Python 3.13、Node 18+、MySQL 8。
+
+### 9.2 后端
+```bash
+cd server
+python -m venv venv
+venv/Scripts/python -m pip install -r requirements.txt   # Windows
+# 配置 .env：DB_USER/DB_PASSWORD/DB_NAME=crm_db/JWT_SECRET
+venv/Scripts/python init_db.py        # 建库+建表+默认部门/管理员
+venv/Scripts/python run.py            # 或 uvicorn app.main:app --port 8000
+```
+`requirements.txt`：`fastapi / uvicorn[standard] / sqlalchemy / pymysql / python-jose[cryptography] / python-multipart / openpyxl / pydantic / python-dotenv / cryptography`。
+
+### 9.3 前端
+```bash
+cd web
+npm install
+npm run dev      # 默认 5173，/api 代理到 127.0.0.1:8000
+```
+浏览器访问 `http://127.0.0.1:5173`，使用初始化时输出的管理员密码登录。
+
+### 9.4 生产建议
+前端 `npm run build` 产物交 Nginx 托管并反代 `/api`；后端以 `uvicorn --workers N` 运行；`.env` 中更换强 `JWT_SECRET` 并限制 `CORS_ORIGINS`。
+
+---
+
+## 10. 数据字典与枚举
+
+- **客户类型**：`A(重点客户，近期成交)` / `B(意向客户，达成合作)` / `C(有需求，待确认)`
+- **跟进状态**：`初访` / `面谈` / `方案` / `成交`
+- **客户来源**：`独立开发` / `中介渠道介绍` / `展会获客` / `线上咨询`
+- **合同审批状态**：`草稿` / `待审批` / `已通过` / `已驳回`；**合同状态**：`未开始` / `执行中` / `已完成` / `已终止`
+- **回款状态**：`未回款` / `部分回款` / `已回款` / `逾期`；**收款方式**：`银行转账` / `现金` / `支票` / `其他`
+- **跟进类型**：`电话` / `微信` / `面谈` / `拜访` / `邮件` / `其他`
+- **拜访类型**：`客户` / `供应商` / `其他`；**报告类型**：`日报` / `周报` / `月报`
+- **角色**：`admin` / `user`；**数据范围**：全部 / 本部门 / 本人
+
+---
+
+> 本文档与 `server/`（FastAPI）和 `web/`（Vue3）的真实代码一一对应，可直接作为开发与交接依据。
+</script>
+
+<script>
+  mermaid.initialize({ startOnLoad:false, theme:'default', securityLevel:'loose' });
+  const md = document.getElementById('md').textContent;
+  const html = marked.parse(md);
+  const content = document.getElementById('content');
+  content.innerHTML = html;
+  // 将 ```mermaid 代码块转换为 mermaid 容器
+  content.querySelectorAll('pre code.language-mermaid').forEach(function(el){
+    const div = document.createElement('div');
+    div.className = 'mermaid';
+    div.textContent = el.textContent;
+    el.parentNode.replaceWith(div);
+  });
+  mermaid.run();
+</script>
+</body>
+</html>

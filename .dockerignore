@@ -1,0 +1,11 @@
+# 构建镜像时排除，避免把开发环境的大目录塞进镜像
+server/venv
+server/.env
+server/__pycache__
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/dist
+.git
+**/.git
+deploy/certs

@@ -1,0 +1,53 @@
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+deploy/certs/
+
+# Dependencies and generated files
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+dist-*/
+staging-*/
+test-artifacts/
+playwright-report/
+test-results/
+coverage/
+*.egg-info/
+
+# Business data, backups, logs and release packages
+*.sql
+*.sql.*
+*.db
+*.sqlite*
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.bak
+*.log
+backups/
+uploads/
+mysql-data/
+backup-path.txt
+
+# Local editor and assistant state
+.claude/
+.workbuddy/
+.idea/
+.DS_Store
+Thumbs.db
+*.local

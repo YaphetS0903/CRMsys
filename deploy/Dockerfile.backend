@@ -1,0 +1,17 @@
+# 后端镜像：Python 3.11 + FastAPI + gunicorn
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+COPY server/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt gunicorn
+
+COPY server/ .
+
+EXPOSE 8000
+
+# 定时回流任务随应用进程启动，因此保持单进程，避免重复调度。
+CMD ["gunicorn", "-k", "uvicorn.workers.UvicornWorker", "-w", "1", "-b", "0.0.0.0:8000", "app.main:app"]
